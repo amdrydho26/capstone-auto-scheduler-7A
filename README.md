@@ -6,11 +6,11 @@ Sistem penjadwalan otomatis Program Studi Sistem dan Teknologi Informasi (STI) b
 
 Klik dua kali `run.bat` atau jalankan dari terminal. Launcher memasang dependensi React jika belum ada, menjalankan Vite di `http://localhost:5173` dan FastAPI di `http://127.0.0.1:8000`, lalu membuka portal ketika keduanya siap. Tekan **Ctrl+C** untuk menghentikan server.
 
-Prasyarat: Node.js 20.19+ (seri 20) atau 22.12+, npm, dan virtual environment Python di `venv` dalam folder API yang sudah dipasangi dependensi dari `requirements.txt`. Jika port 5173 atau 8000 masih dipakai launcher lama, hentikan launcher tersebut sebelum menjalankan kembali `run.bat`.
+Prasyarat: Node.js 20.19+ (seri 20) atau 22.12+ beserta npm, dan Python 3.11+ beserta pip. Jika `back-end/api/venv` atau `front-end/node_modules` belum ada (misalnya saat dipindahkan ke laptop lain), `run.bat` akan membuatnya otomatis. Jika port 5173 atau 8000 masih dipakai launcher lama, hentikan launcher tersebut sebelum menjalankan kembali `run.bat`.
 
 - `front-end/`: aplikasi React. Permintaan `/api` diteruskan ke FastAPI oleh Vite.
 - `back-end/`: launcher dan solver Excel mandiri.
-- API FastAPI dicari di `../code/backend`, lalu di `../uas-project/code/backend`, relatif terhadap `run.bat`. Jika API ada di lokasi lain, atur `SRI_API_DIR` ke path lengkap folder API. Database tetap memakai konfigurasi dari folder API tersebut.
+- `back-end/api/`: API FastAPI, virtual environment Python (`venv`), dan database lokal (`scheduler.db`). Jika ingin memakai API di lokasi lain, atur `SRI_API_DIR` ke path lengkap folder API.
 - `frontend/`: sumber statis lama, tidak dijalankan oleh launcher.
 
 Workspace dan preferensi disimpan oleh browser per alamat. Untuk menggunakan kembali workspace lama, buka portal dengan host dan port yang sama seperti sebelumnya.
