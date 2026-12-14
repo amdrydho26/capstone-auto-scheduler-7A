@@ -4,16 +4,18 @@ Sistem penjadwalan otomatis Program Studi Sistem dan Teknologi Informasi (STI) b
 
 ## Menjalankan SIPMA di Windows
 
-Jalankan `run.bat` dari folder ini. Launcher memasang dependensi React jika belum ada, menjalankan Vite di `http://localhost:5173` dan FastAPI di `http://127.0.0.1:8000`, lalu membuka portal ketika keduanya siap. Tekan **Ctrl+C** untuk menghentikan server.
+Klik dua kali `run.bat` atau jalankan dari terminal. Launcher memasang dependensi React jika belum ada, menjalankan Vite di `http://localhost:5173` dan FastAPI di `http://127.0.0.1:8000`, lalu membuka portal ketika keduanya siap. Tekan **Ctrl+C** untuk menghentikan server.
 
-Prasyarat: Node.js 20.19+ (seri 20) atau 22.12+, npm, dan virtual environment Python di `../code/backend/venv` yang sudah dipasangi dependensi dari `../code/backend/requirements.txt`. Jika port 5173 atau 8000 masih dipakai launcher lama, hentikan launcher tersebut sebelum menjalankan kembali `run.bat`.
+Prasyarat: Node.js 20.19+ (seri 20) atau 22.12+, npm, dan virtual environment Python di `venv` dalam folder API yang sudah dipasangi dependensi dari `requirements.txt`. Jika port 5173 atau 8000 masih dipakai launcher lama, hentikan launcher tersebut sebelum menjalankan kembali `run.bat`.
 
 - `front-end/`: aplikasi React. Permintaan `/api` diteruskan ke FastAPI oleh Vite.
 - `back-end/`: launcher dan solver Excel mandiri.
-- `../code/backend/`: API FastAPI dan database lokal. Lokasi database tidak berubah.
+- API FastAPI dicari di `../code/backend`, lalu di `../uas-project/code/backend`, relatif terhadap `run.bat`. Jika API ada di lokasi lain, atur `SRI_API_DIR` ke path lengkap folder API. Database tetap memakai konfigurasi dari folder API tersebut.
 - `frontend/`: sumber statis lama, tidak dijalankan oleh launcher.
 
 Workspace dan preferensi disimpan oleh browser per alamat. Untuk menggunakan kembali workspace lama, buka portal dengan host dan port yang sama seperti sebelumnya.
+
+Pada **Buat Jadwal → Generate**, pilih batas waktu pencarian CP-SAT (1–300 detik). Hitung mundur dimulai setelah model siap, dan log pencarian tampil di terminal. Hasil hanya disimpan jika solver mengembalikan `OPTIMAL` atau `FEASIBLE`. Dashboard menampilkan percobaan terakhir dan membedakan metrik arsip workbook dari hasil workspace aktif.
 
 SIPMA mengimpor kelima sheet `Template_Input_Jadwal_Prodi.xlsx` ke database lokal sekali dan menambahkan workspace **Jadwal Prodi (Template Excel)** ke daftar workspace di browser. Buka **Buat Jadwal → Generate** untuk menjadwalkan 164 penugasan. Teori dan praktikum dijadwalkan sebagai sesi terpisah; sesi praktikum wajib menggunakan lab. **Ringkasan Hasil** memisahkan hasil workspace aktif dari arsip workbook model Excel mandiri.
 
@@ -25,7 +27,7 @@ Impor penugasan memakai katalog acuan, bukan penugasan workspace lain. Untuk sem
 
 Prodi **TIDAK PERLU** lagi menyiapkan file CSV yang terpisah-pisah. Seluruh data perkuliahan, kurikulum, dosen, ruangan, dan kendala khusus terangkum dalam **1 file Master Excel**:
 
-📁 **`model-penjadwalan/back-end/data/Template_Input_Jadwal_Prodi.xlsx`**
+📁 **`back-end/data/Template_Input_Jadwal_Prodi.xlsx`**
 
 Di dalam file Excel tersebut terdapat 5 sheet:
 1. **`1. Penugasan Semester`** *(Satu-satunya sheet yang diedit prodi tiap semester baru - Hanya 5 kolom dasar!)*:

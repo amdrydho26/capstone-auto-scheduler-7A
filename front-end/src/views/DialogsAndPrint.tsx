@@ -17,10 +17,29 @@ export function SessionDetails() {
   )
 }
 
+export function DeleteDialog() {
+  return (
+    <dialog id="deleteDialog" className="modal-card workspace-import" aria-labelledby="deleteTitle" aria-describedby="deleteWarning">
+      <div className="modal-header"><h3 id="deleteTitle" /></div>
+      <form id="deleteForm" className="modal-body">
+        <p id="deleteWarning" />
+        <div id="deleteNameWrap" className="form-group" hidden>
+          <label htmlFor="deleteName">Ketik nama workspace untuk mengonfirmasi</label>
+          <input id="deleteName" className="input-control" autoComplete="off" />
+        </div>
+        <p id="deleteError" role="alert" />
+        <div className="confirm-actions">
+          <button type="button" className="btn btn-outline" id="deleteCancel" autoFocus>Batal</button>
+          <button type="submit" id="deleteSubmit" className="btn btn-danger">Hapus</button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
 export function CrudDialog() {
   return (
-    <div id="crudModal" className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="crudModalTitle">
-      <div className="modal-card">
+    <dialog id="crudModal" className="modal-card workspace-import" aria-labelledby="crudModalTitle">
         <div className="modal-header">
           <h3 id="crudModalTitle">Kelola Data</h3>
           <button className="modal-close" id="btnCloseCrudModal" type="button" aria-label="Tutup">&times;</button>
@@ -28,14 +47,14 @@ export function CrudDialog() {
         <div className="modal-body">
           <form id="crudModalForm">
             <div id="crudModalFields"></div>
+            <p id="crudError" role="alert" />
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '16px' }}>
               <button type="button" className="btn btn-outline btn-sm" id="btnCancelCrudModal">Batal</button>
               <button type="submit" className="btn btn-primary btn-sm" id="btnSaveCrudModal">Simpan</button>
             </div>
           </form>
         </div>
-      </div>
-    </div>
+    </dialog>
   )
 }
 
@@ -48,8 +67,6 @@ export function OfficialPrint() {
           <div className="print-kop-univ">UNIVERSITAS ISLAM RIAU</div>
           <div className="print-kop-fak">FAKULTAS TEKNIK</div>
           <div className="print-kop-prodi">PROGRAM STUDI TEKNIK INFORMATIKA</div>
-          <div className="print-kop-addr">Jalan Kaharuddin Nasution No. 113 P. Marpoyan Pekanbaru Riau Indonesia – Kode Pos: 28284</div>
-          <div className="print-kop-addr">Telp. +62 761 674674 Fax. +62 761 674834 Website : eng.uir.ac.id Email : fakultas_teknik@uir.ac.id</div>
         </div>
         <div className="print-kop-spacer"></div>
       </div>
@@ -71,20 +88,6 @@ export function OfficialPrint() {
         <tbody id="officialPrintTableBody"></tbody>
       </table>
 
-      <div className="print-signature-block">
-        <div className="print-sig-col">
-          <div>Mengetahui</div>
-          <div>Wakil Dekan I</div>
-          <div className="print-sig-space"></div>
-          <div className="print-sig-name">Dr. Ira Herawati, S.T., M.T</div>
-        </div>
-        <div className="print-sig-col">
-          <div id="printDateLine">Pekanbaru, 6 Agustus 2026</div>
-          <div>Ketua Program Studi</div>
-          <div className="print-sig-space"></div>
-          <div className="print-sig-name">Dr. Ir. Des Suryani, M.Sc</div>
-        </div>
-      </div>
     </section>
   )
 }
@@ -96,8 +99,8 @@ export function ImportDialog() {
       <form id="workspaceImportForm" className="modal-body">
         <div className="import-controls">
           <div id="importAssignmentFilters" className="import-filters" hidden>
-            <label htmlFor="importSource">Sumber workspace
-              <select id="importSource" className="select-control"></select>
+            <label htmlFor="importSource">Sumber
+              <select id="importSource" className="select-control" aria-label="Sumber workspace"></select>
             </label>
             <label htmlFor="importSemester">Semester
               <select id="importSemester" className="select-control"></select>
@@ -108,7 +111,10 @@ export function ImportDialog() {
             <button type="button" id="importSelectAll" className="btn btn-outline">Pilih Semua</button>
           </div>
         </div>
-        <div className="import-results"><div id="importChoices"></div><p id="importEmpty" className="audit-description" hidden></p></div>
+        <div className="import-results"><div id="importChoices"></div><div className="wizard-empty-message" id="importEmpty" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M4 13l3-7h10l3 7v5H4zm0 0h5l1 2h4l1-2h5" /></svg>
+          <p id="importEmptyText" className="audit-description" />
+        </div></div>
         <div className="import-footer"><p id="importSelectionCount" className="audit-description" aria-live="polite"></p><button type="submit" id="importSubmit" className="btn btn-primary" disabled>Impor Terpilih</button></div>
       </form>
     </dialog>

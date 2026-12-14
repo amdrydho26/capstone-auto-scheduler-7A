@@ -32,10 +32,9 @@ export function Summary({ active }: { active: boolean }) {
         </div>
       </div>
       <section className="card">
-        <div className="card-header"><h3 className="card-title">Workbook Keluaran Model</h3></div>
-        <div className="card-body"><p className="audit-description">Arsip dari pemodelan Excel mandiri, terpisah dari hasil jadwal aktif.</p>
-          <button type="button" id="openModelWorkbook" className="btn btn-outline">Lihat Isi Workbook</button>
-          <div id="modelWorkbook" aria-live="polite"></div>
+        <div className="card-header"><h3 className="card-title">Ringkasan &amp; Metrik · Workbook Model</h3></div>
+        <div className="card-body"><p className="audit-description">Arsip dari jadwal_kuliah_optimal.xlsx, terpisah dari hasil jadwal aktif.</p>
+          <div id="modelWorkbook" className="model-report"></div>
         </div>
       </section>
       <dialog id="auditFindingsDialog" className="modal-card workspace-import" aria-labelledby="auditFindingsTitle">

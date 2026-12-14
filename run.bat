@@ -1,9 +1,21 @@
 @echo off
-setlocal
+setlocal EnableExtensions DisableDelayedExpansion
 title SIPMA - FastAPI ^& React
-cd /d "%~dp0"
 
-set "VENV_PY=%~dp0..\code\backend\venv\Scripts\python.exe"
+if not defined SRI_API_DIR (
+    if exist "%~dp0..\code\backend\app\main.py" (
+        set "SRI_API_DIR=%~dp0..\code\backend"
+    ) else (
+        set "SRI_API_DIR=%~dp0..\uas-project\code\backend"
+    )
+)
+if not exist "%SRI_API_DIR%\app\main.py" (
+    echo [ERROR] FastAPI tidak ditemukan di: "%SRI_API_DIR%"
+    echo Atur SRI_API_DIR ke path lengkap folder backend yang dipakai SIPMA.
+    goto :setup_error
+)
+
+set "VENV_PY=%SRI_API_DIR%\venv\Scripts\python.exe"
 if not exist "%VENV_PY%" (
     echo [ERROR] Python venv tidak ditemukan di: "%VENV_PY%"
     goto :setup_error

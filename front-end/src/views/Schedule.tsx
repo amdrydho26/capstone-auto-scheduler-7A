@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { RadioCards } from './RadioCards'
 
 export function Schedule({ active, exportMenu }: { active: boolean; exportMenu: ReactNode }) {
   return (
@@ -10,7 +11,7 @@ export function Schedule({ active, exportMenu }: { active: boolean; exportMenu: 
         </div>
         <div className="header-control-group">
           <div className="segmented-control" role="group" aria-label="Pilih tampilan jadwal">
-            <button className="seg-btn" id="viewModeTableBtn" type="button" aria-label="Tampilan Daftar">
+            <button className="seg-btn" id="viewModeTableBtn" type="button" aria-label="Tampilan Daftar" title="Daftar" aria-pressed="false">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="8" y1="6" x2="21" y2="6" />
                 <line x1="8" y1="12" x2="21" y2="12" />
@@ -21,7 +22,7 @@ export function Schedule({ active, exportMenu }: { active: boolean; exportMenu: 
               </svg>
               <span>Daftar</span>
             </button>
-            <button className="seg-btn active" id="viewModeCalendarBtn" type="button" aria-label="Tampilan Kotak">
+            <button className="seg-btn active" id="viewModeCalendarBtn" type="button" aria-label="Tampilan Kotak" title="Kotak" aria-pressed="true">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2">
                 <rect x="3" y="3" width="7" height="7" rx="1" />
                 <rect x="14" y="3" width="7" height="7" rx="1" />
@@ -70,14 +71,7 @@ export function Schedule({ active, exportMenu }: { active: boolean; exportMenu: 
               <option value="">Semua Ruangan</option>
             </select>
           </div>
-          <div className="filter-field">
-            <label htmlFor="filterTipe">Tipe Sesi</label>
-            <select id="filterTipe" className="select-control">
-              <option value="">Semua Tipe</option>
-              <option value="Teori">Teori</option>
-              <option value="Praktikum">Praktikum</option>
-            </select>
-          </div>
+          <RadioCards name="filterTipe" label="Tipe Sesi" options={[["", "Semua"], ["Teori", "Teori"], ["Praktikum", "Praktikum"]]} initial="" />
           <button className="btn reset-filters" id="btnResetFilters" type="button" aria-label="Reset filter" title="Reset filter">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 5v5h5m-5 0a9 9 0 1 1 1 8" /></svg>
           </button>

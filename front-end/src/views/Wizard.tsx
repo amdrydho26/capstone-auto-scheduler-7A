@@ -1,10 +1,74 @@
+import type { ReactNode } from 'react'
+import { RadioCards } from './RadioCards'
+
 function ImportButton({ kind, label }: { kind: string; label: string }) {
   return (
     <button type="button" className="btn btn-outline wizard-icon-button" data-import-kind={kind} aria-label={label} title={label}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4" />
+        <path d="M12 4h6l3 3v13H10v-4m0-8V4h2m5 0v4h4M3 12h11m-3-3 3 3-3 3" />
       </svg>
     </button>
+  )
+}
+
+function StepButton({ next = false }: { next?: boolean }) {
+  const label = next ? 'Lanjut' : 'Kembali'
+  return (
+    <button type="button" className={`btn ${next ? 'btn-primary' : 'btn-outline'} wizard-step-action`} id={next ? 'wizardNext' : 'wizardBack'} aria-label={label}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={next ? 'M4 12h15m-6-6 6 6-6 6' : 'M20 12H5m6-6-6 6 6 6'} />
+      </svg>
+      <span className="wizard-step-action-label" aria-hidden="true"><span>{label}</span></span>
+    </button>
+  )
+}
+
+function WizardCardHeader({ title, count, children }: { title: string; count?: { id: string; text: string }; children?: ReactNode }) {
+  return (
+    <div className="card-header">
+      <div className="wizard-card-label" data-list-title={count?.id}>
+        <h3 className="card-title">{title}</h3>
+        {count && <span id={count.id} className="wizard-card-count">{count.text}</span>}
+        {count && <button type="button" className="btn btn-outline wizard-icon-button wizard-select-toggle" data-select-action="start" aria-label={`Pilih beberapa data ${title}`} title="Pilih beberapa data">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="3" width="13" height="13" rx="2" /><path d="m6 9 2 2 5-5m6 2h2v13H8v-2" /></svg>
+        </button>}
+      </div>
+      {count && <div className="wizard-selection" role="group" aria-label={`Pilihan ${title}`} hidden>
+        <button type="button" className="btn btn-outline btn-sm" data-select-action="cancel">Batal Pilih</button>
+        <button type="button" className="btn btn-outline btn-sm" data-select-action="all">Pilih Semua</button>
+        <button type="button" className="btn btn-outline btn-sm danger" data-select-action="delete" disabled>Hapus Terpilih</button>
+      </div>}
+      {children}
+    </div>
+  )
+}
+
+function WizardInputCard({ step, title, formId, importKind, importLabel, action, children }: {
+  step: number; title: string; formId: string; importKind: string; importLabel: string; action: string; children: ReactNode;
+}) {
+  const statusId = `s${step}FormStatus`
+  return (
+    <div className="card wizard-edit-card wizard-input-card" data-form-state="idle">
+      <WizardCardHeader title={title}>
+        <ImportButton kind={importKind} label={importLabel} />
+      </WizardCardHeader>
+      <div className="card-body">
+        <form id={formId} className="crud-form-grid" aria-describedby={statusId}>
+          {children}
+        </form>
+      </div>
+      <div className="wizard-input-footer">
+        <p id={statusId} className="wizard-form-status" role="status">Lengkapi kolom wajib.</p>
+        <div className="wizard-form-actions">
+          <button type="submit" form={formId} className="btn btn-primary wizard-submit" id={`s${step}SubmitBtn`} disabled>{action}</button>
+          <button type="button" className="btn btn-outline wizard-icon-button wizard-clear" id={`s${step}ClearBtn`} title="Kosongkan input" aria-label="Kosongkan input">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 4 8 7-7 9H8l-5-5 9-11ZM7 10l9 8m-3 2h8" /></svg>
+          </button>
+          {step === 3 && <button type="button" className="btn btn-outline" id="btnOpenAddDosenModal">Tambah Dosen</button>}
+          <button type="button" className="btn btn-outline" id={`s${step}CancelEditBtn`} hidden>Batal Edit</button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -17,8 +81,8 @@ export function Wizard({ active }: { active: boolean }) {
           <p>Lengkapi setiap tahap untuk membuat jadwal pada periode workspace ini.</p>
         </div>
         <div id="wizardNavigation" className="wizard-heading-actions" hidden>
-          <button type="button" className="btn btn-outline" id="wizardBack">Kembali</button>
-          <button type="button" className="btn btn-primary" id="wizardNext">Lanjut</button>
+          <StepButton />
+          <StepButton next />
         </div>
       </div>
 
@@ -79,13 +143,9 @@ export function Wizard({ active }: { active: boolean }) {
         {/* MASTER KURIKULUM MATA KULIAH */}
         <div className="wizard-panel active" id="wizardStepPanel1">
           <div className="card">
-            <div className="card-header">
-              <div className="wizard-card-label">
-                <h3 className="card-title">Mata Kuliah</h3>
-                <span id="s1BadgeCount" className="wizard-card-count">0 Mata Kuliah</span>
-              </div>
-              <input type="search" id="s1CourseSearch" className="input-control wizard-table-search" aria-label="Cari mata kuliah" placeholder="Cari kode atau nama MK..." />
-            </div>
+            <WizardCardHeader title="Mata Kuliah" count={{ id: 's1BadgeCount', text: '0 Mata Kuliah' }}>
+              <input type="search" id="s1CourseSearch" className="input-control wizard-table-search" aria-label="Cari mata kuliah" placeholder="Cari mata kuliah…" />
+            </WizardCardHeader>
             <div className="table-responsive">
               <table className="campus-table">
                 <thead>
@@ -104,14 +164,10 @@ export function Wizard({ active }: { active: boolean }) {
             </div>
           </div>
 
-          <div className="card wizard-edit-card">
-            <div className="card-header">
-              <h3 className="card-title">Input Data Mata Kuliah (Kurikulum)</h3>
-               <ImportButton kind="courses" label="Impor Mata Kuliah" />
-            </div>
-            <div className="card-body">
-              <form id="step1CourseForm" className="crud-form-grid">
-                <input type="hidden" id="s1EditingKode" defaultValue="" />
+          <WizardInputCard step={1} title="Input Mata Kuliah" formId="step1CourseForm" importKind="courses" importLabel="Impor Mata Kuliah" action="Tambah Mata Kuliah">
+              <input type="hidden" id="s1EditingKode" defaultValue="" />
+              <fieldset className="wizard-fields">
+                <legend>Identitas Mata Kuliah</legend>
                 <div className="form-group">
                   <label htmlFor="s1KodeMk">Kode MK</label>
                   <input type="text" id="s1KodeMk" className="input-control" required />
@@ -120,26 +176,7 @@ export function Wizard({ active }: { active: boolean }) {
                   <label htmlFor="s1NamaMk">Nama Mata Kuliah</label>
                   <input type="text" id="s1NamaMk" className="input-control" required />
                 </div>
-                <div className="form-group">
-                  <label htmlFor="s1SksTeori">SKS Teori</label>
-                  <input type="number" id="s1SksTeori" className="input-control" min="0" max="6" required />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="s1SksPrak">SKS Praktikum</label>
-                  <input type="number" id="s1SksPrak" className="input-control" min="0" max="6" required />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="s1TotalSks">Total SKS</label>
-                  <input type="number" id="s1TotalSks" className="input-control" min="1" max="8" required />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="s1TipeMk">Tipe MK</label>
-                  <select id="s1TipeMk" className="select-control" required defaultValue="">
-                    <option value="" hidden></option>
-                    <option value="Wajib">Wajib</option>
-                    <option value="Pilihan">Pilihan</option>
-                  </select>
-                </div>
+                <RadioCards name="s1TipeMk" label="Tipe MK" options={[["Wajib", "Wajib"], ["Pilihan", "Pilihan"]]} required />
                 <div className="form-group">
                   <label htmlFor="s1Semester">Semester</label>
                   <select id="s1Semester" className="select-control" required>
@@ -153,8 +190,26 @@ export function Wizard({ active }: { active: boolean }) {
                     <option value="8">8</option>
                   </select>
                 </div>
+              </fieldset>
+              <fieldset className="wizard-fields wizard-credit-fields">
+                <legend>Beban SKS</legend>
                 <div className="form-group">
-                  <label htmlFor="s1NamaInggris">Nama Inggris (Opsional)</label>
+                  <label htmlFor="s1SksTeori">Teori</label>
+                  <input type="number" id="s1SksTeori" className="input-control" min="0" max="6" required />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="s1SksPrak">Praktikum</label>
+                  <input type="number" id="s1SksPrak" className="input-control" min="0" max="6" required />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="s1TotalSks">Total</label>
+                  <input type="number" id="s1TotalSks" className="input-control" readOnly />
+                </div>
+              </fieldset>
+              <fieldset className="wizard-fields">
+                <legend>Detail Kurikulum <span>· Opsional</span></legend>
+                <div className="form-group">
+                  <label htmlFor="s1NamaInggris">Nama Inggris</label>
                   <input type="text" id="s1NamaInggris" className="input-control" />
                 </div>
                 <div className="form-group">
@@ -182,26 +237,17 @@ export function Wizard({ active }: { active: boolean }) {
                   <label htmlFor="s1Prasyarat">Prasyarat</label>
                   <input type="text" id="s1Prasyarat" className="input-control" />
                 </div>
-                <div className="crud-form-actions">
-                  <button type="submit" className="btn btn-primary btn-sm" id="s1SubmitBtn">Tambah Mata Kuliah</button>
-                  <button type="button" className="btn btn-outline btn-sm" id="s1CancelEditBtn" style={{ display: 'none' }}>Batal Edit</button>
-                </div>
-              </form>
-            </div>
-          </div>
+              </fieldset>
+          </WizardInputCard>
 
         </div>
 
         {/* MASTER RUANGAN & LAB */}
         <div className="wizard-panel" id="wizardStepPanel2">
           <div className="card">
-            <div className="card-header">
-              <div className="wizard-card-label">
-                <h3 className="card-title">Ruangan &amp; Lab</h3>
-                <span id="s2BadgeCount" className="wizard-card-count">0 Ruangan</span>
-              </div>
-              <input type="search" id="s2RoomSearch" className="input-control wizard-table-search" aria-label="Cari ruangan" placeholder="Cari ruangan atau gedung..." />
-            </div>
+            <WizardCardHeader title="Ruangan & Lab" count={{ id: 's2BadgeCount', text: '0 Ruangan' }}>
+              <input type="search" id="s2RoomSearch" className="input-control wizard-table-search" aria-label="Cari ruangan" placeholder="Cari ruangan…" />
+            </WizardCardHeader>
             <div className="table-responsive">
               <table className="campus-table">
                 <thead>
@@ -218,13 +264,7 @@ export function Wizard({ active }: { active: boolean }) {
             </div>
           </div>
 
-          <div className="card wizard-edit-card">
-            <div className="card-header">
-              <h3 className="card-title">Input Data Ruangan &amp; Laboratorium</h3>
-              <ImportButton kind="rooms" label="Impor Ruangan & Lab" />
-            </div>
-            <div className="card-body">
-              <form id="step2RoomForm" className="crud-form-grid crud-form-grid-3">
+          <WizardInputCard step={2} title="Input Ruangan & Lab" formId="step2RoomForm" importKind="rooms" importLabel="Impor Ruangan & Lab" action="Tambah Ruangan">
                 <input type="hidden" id="s2EditingKode" defaultValue="" />
                 <div className="form-group">
                   <label htmlFor="s2KodeRuangan">Kode Ruangan</label>
@@ -234,42 +274,25 @@ export function Wizard({ active }: { active: boolean }) {
                   <label htmlFor="s2Gedung">Gedung</label>
                   <input type="text" id="s2Gedung" className="input-control" required />
                 </div>
-                <div className="form-group">
-                  <label htmlFor="s2Kategori">Kategori Ruangan</label>
-                  <select id="s2Kategori" className="select-control" required defaultValue="">
-                    <option value="" hidden></option>
-                    <option value="Kelas Teori">Kelas Teori</option>
-                    <option value="Kelas Praktikum">Kelas Praktikum</option>
-                  </select>
-                </div>
+                 <div className="wizard-wide-field"><RadioCards name="s2Kategori" label="Kategori Ruangan" options={[["Kelas Teori", "Kelas Teori"], ["Kelas Praktikum", "Kelas Praktikum"]]} required /></div>
                 <div className="form-group">
                   <label htmlFor="s2Kapasitas">Kapasitas Mahasiswa</label>
                   <input type="number" id="s2Kapasitas" className="input-control" min="5" max="200" defaultValue="40" required />
                 </div>
-                <div className="crud-form-actions">
-                  <button type="submit" className="btn btn-primary btn-sm" id="s2SubmitBtn">Tambah Ruangan</button>
-                  <button type="button" className="btn btn-outline btn-sm" id="s2CancelEditBtn" style={{ display: 'none' }}>Batal Edit</button>
-                </div>
-              </form>
-            </div>
-          </div>
+          </WizardInputCard>
 
         </div>
 
         {/* PENUGASAN SEMESTER */}
         <div className="wizard-panel" id="wizardStepPanel3">
           <div className="card">
-            <div className="card-header">
-              <div className="wizard-card-label">
-                <h3 className="card-title">Penugasan</h3>
-                <span id="s3BadgeCount" className="wizard-card-count">0 Penugasan</span>
-              </div>
+            <WizardCardHeader title="Penugasan" count={{ id: 's3BadgeCount', text: '0 Penugasan' }}>
               <div className="wizard-table-filters">
                 <select id="s3SemesterFilter" className="select-control" aria-label="Filter semester penugasan"></select>
                 <input type="search" id="s3SearchInput" className="input-control" aria-label="Cari penugasan"
-                  placeholder="Cari MK, kelas, atau dosen..." />
+                  placeholder="Cari penugasan…" />
               </div>
-            </div>
+            </WizardCardHeader>
             <div className="table-responsive">
               <table className="campus-table" role="table" aria-label="Penugasan">
                 <thead role="rowgroup">
@@ -288,13 +311,7 @@ export function Wizard({ active }: { active: boolean }) {
             </div>
           </div>
 
-          <div className="card wizard-edit-card">
-            <div className="card-header">
-              <h3 className="card-title">Input Penugasan Mengajar Semester</h3>
-              <ImportButton kind="assignments_input" label="Impor Penugasan" />
-            </div>
-            <div className="card-body">
-              <form id="step3AssignmentForm" className="crud-form-grid crud-form-grid-4">
+          <WizardInputCard step={3} title="Input Penugasan" formId="step3AssignmentForm" importKind="assignments_input" importLabel="Impor Penugasan" action="Tambah Penugasan">
                 <input type="hidden" id="s3EditingId" defaultValue="" />
                 <div className="form-group">
                   <label htmlFor="s3KodeMk">Nama Mata Kuliah</label>
@@ -312,26 +329,14 @@ export function Wizard({ active }: { active: boolean }) {
                   <label htmlFor="s3Dosen">Dosen Pengampu</label>
                   <select id="s3Dosen" className="select-control" required></select>
                 </div>
-                <div className="crud-form-actions">
-                  <button type="submit" className="btn btn-primary btn-sm" id="s3SubmitBtn">Tambah Penugasan</button>
-                  <button type="button" className="btn btn-outline btn-sm" id="btnOpenAddDosenModal">Tambah Dosen</button>
-                  <button type="button" className="btn btn-outline btn-sm" id="s3CancelEditBtn" style={{ display: 'none' }}>Batal Edit</button>
-                </div>
-              </form>
-            </div>
-          </div>
+          </WizardInputCard>
 
         </div>
 
         {/* BLOKIR RUANG BERSAMA */}
         <div className="wizard-panel" id="wizardStepPanel4">
           <div className="card">
-            <div className="card-header">
-              <div className="wizard-card-label">
-                <h3 className="card-title">Daftar Blokir Ruangan Aktif</h3>
-                <span id="s4BadgeCount" className="wizard-card-count">0 Aturan</span>
-              </div>
-            </div>
+            <WizardCardHeader title="Blokir Ruangan" count={{ id: 's4BadgeCount', text: '0 Aturan' }} />
             <div className="table-responsive">
               <table className="campus-table">
                 <thead>
@@ -349,13 +354,7 @@ export function Wizard({ active }: { active: boolean }) {
             </div>
           </div>
 
-          <div className="card wizard-edit-card">
-            <div className="card-header">
-              <h3 className="card-title">Blokir Ruang Bersama Prodi Lain</h3>
-              <ImportButton kind="room_blocks" label="Impor Blokir Ruangan" />
-            </div>
-            <div className="card-body">
-              <form id="step4RoomBlockForm" className="crud-form-grid">
+          <WizardInputCard step={4} title="Input Blokir Ruangan" formId="step4RoomBlockForm" importKind="room_blocks" importLabel="Impor Blokir Ruangan" action="Tambah Blokir Ruangan">
                 <input type="hidden" id="s4EditingId" defaultValue="" />
                   <div className="form-group">
                     <label htmlFor="s4KodeRuangan">Kode Ruangan</label>
@@ -384,25 +383,14 @@ export function Wizard({ active }: { active: boolean }) {
                   <label htmlFor="s4Ket">Keterangan</label>
                   <input type="text" id="s4Ket" className="input-control" />
                 </div>
-                <div className="crud-form-actions">
-                  <button type="submit" className="btn btn-primary btn-sm" id="s4SubmitBtn">Tambah Blokir Ruangan</button>
-                  <button type="button" className="btn btn-outline btn-sm" id="s4CancelEditBtn" style={{ display: 'none' }}>Batal Edit</button>
-                </div>
-              </form>
-            </div>
-          </div>
+          </WizardInputCard>
 
         </div>
 
         {/* DOSEN BERHALANGAN */}
         <div className="wizard-panel" id="wizardStepPanel5">
           <div className="card">
-            <div className="card-header">
-              <div className="wizard-card-label">
-                <h3 className="card-title">Daftar Dosen Berhalangan Aktif</h3>
-                <span id="s5BadgeCount" className="wizard-card-count">0 Aturan</span>
-              </div>
-            </div>
+            <WizardCardHeader title="Dosen Berhalangan" count={{ id: 's5BadgeCount', text: '0 Aturan' }} />
             <div className="table-responsive">
               <table className="campus-table">
                 <thead>
@@ -420,13 +408,7 @@ export function Wizard({ active }: { active: boolean }) {
             </div>
           </div>
 
-          <div className="card wizard-edit-card">
-            <div className="card-header">
-              <h3 className="card-title">Aturan Dosen Berhalangan Mengajar</h3>
-              <ImportButton kind="lecturer_unavailability" label="Impor Aturan Dosen" />
-            </div>
-            <div className="card-body">
-              <form id="step5DosenBlockForm" className="crud-form-grid">
+          <WizardInputCard step={5} title="Input Dosen Berhalangan" formId="step5DosenBlockForm" importKind="lecturer_unavailability" importLabel="Impor Aturan Dosen" action="Tambah Dosen Berhalangan">
                 <input type="hidden" id="s5EditingId" defaultValue="" />
                 <div className="form-group wizard-wide-field">
                   <label htmlFor="s5NamaDosen">Nama Lengkap Dosen</label>
@@ -455,73 +437,37 @@ export function Wizard({ active }: { active: boolean }) {
                     <label htmlFor="s5Selesai">Jam Selesai</label>
                     <input type="time" id="s5Selesai" className="input-control" required />
                   </div>
-                <div className="crud-form-actions">
-                  <button type="submit" className="btn btn-primary btn-sm" id="s5SubmitBtn">Tambah Dosen Berhalangan</button>
-                  <button type="button" className="btn btn-outline btn-sm" id="s5CancelEditBtn" style={{ display: 'none' }}>Batal Edit</button>
-                </div>
-              </form>
-            </div>
-          </div>
+          </WizardInputCard>
 
         </div>
 
         {/* STEP 6: GENERATE & SIMPAN HISTORY */}
         <div className="wizard-panel" id="wizardStepPanel6">
-          <div className="card">
-            <div className="card-header">
-              <h3 className="card-title">Ringkasan Input Optimasi</h3>
-            </div>
+           <div className="card solver-summary-card">
+            <WizardCardHeader title="Ringkasan Input Optimasi" />
             <div className="card-body">
-              <div className="crud-form-grid crud-form-grid-3" style={{ marginBottom: '18px' }}>
-                <div className="form-group">
-                  <label htmlFor="genSemesterDisplay">Periode Semester Terpilih</label>
-                  <input type="text" id="genSemesterDisplay" className="input-control" readOnly />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="genTahunDisplay">Tahun Ajaran</label>
-                  <input type="text" id="genTahunDisplay" className="input-control" readOnly />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="genHistoryLabel">Nama Hasil Jadwal (Opsional)</label>
-                  <input type="text" id="genHistoryLabel" className="input-control" />
-                </div>
-              </div>
-
               <div id="genSummaryGrid" className="gen-summary-grid"></div>
-
+               <section className="solver-terminal" aria-labelledby="solverTerminalTitle">
+                 <h4 id="solverTerminalTitle">Terminal · Google OR-Tools CP-SAT</h4>
+                 <pre id="solverLog" tabIndex={0} aria-labelledby="solverTerminalTitle">Belum ada log. Jalankan optimasi untuk memulai.</pre>
+               </section>
             </div>
           </div>
-          <div className="card wizard-edit-card">
-            <div className="card-header"><h3 className="card-title">Jalankan Optimasi</h3></div>
+           <div className="card wizard-edit-card solver-run-card">
+            <WizardCardHeader title="Jalankan Optimasi" />
             <div className="card-body">
+               <div className="solver-clock">
+                 <label id="solverTimerLabel" htmlFor="solverTimeoutSelect">Batas waktu CP-SAT (detik)</label>
+                 <input type="number" id="solverTimeoutSelect" className="input-control" min="1" max="300" step="1" defaultValue="60" required />
+                 <output id="solverTimer" role="timer" hidden />
+                 <p id="optimizeProgressMsg" role="status" />
+                 <button id="solverChangeLimit" type="button" className="btn btn-outline btn-sm" hidden>Ubah Batas Waktu</button>
+               </div>
               <p id="optimizeReadiness" className="audit-description"></p>
-              <div className="optimize-banner">
-                <div className="optimize-top">
-                  <div className="form-group">
-                    <label htmlFor="solverTimeoutSelect">Batas Waktu Solver</label>
-                    <select id="solverTimeoutSelect" className="select-control" defaultValue="60">
-                      <option value="30">30 detik</option>
-                      <option value="60">60 detik</option>
-                      <option value="120">120 detik</option>
-                    </select>
-                  </div>
-                  <button className="btn btn-primary" id="btnRunOptimize" type="button">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <polygon points="5 3 19 12 5 21 5 3" />
-                    </svg>
-                    Jalankan Optimasi
-                  </button>
-                </div>
-
-                <div id="optimizeProgressBox" style={{ marginTop: '16px', display: 'none' }}>
-                  <div role="status"
-                    style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', fontWeight: '700', marginBottom: '6px' }}>
-                    <span id="optimizeProgressMsg">Menyiapkan solver...</span>
-                    <span id="optimizeElapsed">0 detik</span>
-                  </div>
-                  <progress id="optimizeProgressBar" aria-label="Status optimasi"></progress>
-                </div>
-
+               <div className="form-group">
+                 <label htmlFor="genHistoryLabel">Nama Hasil Jadwal (Opsional)</label>
+                 <input type="text" id="genHistoryLabel" className="input-control" />
+               </div>
                 <div id="genSuccessBox" className="gen-success-box" style={{ display: 'none' }}>
                   <div>
                     <strong>Jadwal berhasil disimpan ke workspace ini.</strong>
@@ -530,7 +476,9 @@ export function Wizard({ active }: { active: boolean }) {
                     Lihat Hasil Jadwal
                   </button>
                 </div>
-              </div>
+             </div>
+             <div className="wizard-input-footer wizard-form-actions">
+               <button className="btn btn-primary wizard-submit" id="btnRunOptimize" type="button">Jalankan Optimasi</button>
             </div>
           </div>
 

@@ -9,7 +9,8 @@ import urllib.request
 import webbrowser
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-API_DIR = os.path.abspath(os.path.join(ROOT_DIR, "..", "code", "backend"))
+MODEL_DIR = os.path.dirname(os.path.abspath(__file__))
+API_DIR = os.path.abspath(os.environ.get("SRI_API_DIR") or os.path.join(ROOT_DIR, "..", "code", "backend"))
 FRONT_DIR = os.path.join(ROOT_DIR, "front-end")
 API_PORT = os.environ.get("SRI_API_PORT", "8000")
 FRONT_PORT = os.environ.get("SRI_FRONT_PORT", "5173")
@@ -52,6 +53,7 @@ def main() -> int:
         procs["FastAPI"] = subprocess.Popen(
             [sys.executable, "-u", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", API_PORT],
             cwd=API_DIR,
+            env={**os.environ, "SRI_MODEL_DIR": MODEL_DIR},
         )
         procs["React"] = subprocess.Popen(
             [node, vite, "--port", FRONT_PORT],

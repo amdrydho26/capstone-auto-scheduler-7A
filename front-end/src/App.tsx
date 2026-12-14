@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { mountPortal } from './portalController.js'
 import type { PortalChrome, PortalController, Tab } from './portalTypes'
 import { Dashboard } from './views/Dashboard'
-import { CrudDialog, ImportDialog, OfficialPrint, SessionDetails } from './views/DialogsAndPrint'
+import { CrudDialog, DeleteDialog, ImportDialog, OfficialPrint, SessionDetails } from './views/DialogsAndPrint'
 import { Schedule } from './views/Schedule'
 import { Summary } from './views/Summary'
 import { ExportMenu, Sidebar } from './views/Sidebar'
@@ -65,6 +65,7 @@ export default function App() {
         </div>
       </div>
       <CrudDialog />
+      <DeleteDialog />
       <div id="toastContainer" className="toast-container" aria-live="polite" />
       <OfficialPrint />
       <ImportDialog />

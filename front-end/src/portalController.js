@@ -3,7 +3,10 @@
    Workspace selection, schedule builder, timetable, and results summary
    ============================================================================ */
 
+import { dashboardMetrics, METRICS_SHEET, parseMetrics, workbookSections } from './modelMetrics.js';
+
 const DAYS = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat"];
+const formatDuration = (seconds) => Number.isFinite(seconds) ? `${seconds.toLocaleString('id-ID', { maximumFractionDigits: 2 })} detik` : 'Tidak tercatat';
 
 const HC_LABELS = {
   "HC-00_unassigned": "Kelengkapan Penugasan Sesi",
@@ -62,6 +65,7 @@ export function mountPortal(root, onView) {
       currentStep: 1,
       maxUnlockedStep: 1,
       completedSteps: new Set(),
+      selections: new Map(),
     },
     crudModalContext: null,
     filtersRestored: false,
@@ -130,7 +134,7 @@ export function mountPortal(root, onView) {
     const active = getActiveWorkspace();
     const ready = state.loadStatus === 'ready';
     onView({
-      workspace: active ? { id: active.id, name: active.name, type: active.type, tahun_akademik: active.tahun_akademik } : null,
+      workspace: active ? { id: active.id, name: active.name, type: active.type, tahun_akademik: active.tahun_akademik, createdAt: active.createdAt } : null,
       workspaces: state.workspaces.map((w) => {
         const batch = findWorkspaceBatch(w);
         return {
@@ -154,6 +158,7 @@ export function mountPortal(root, onView) {
     }
     state.loadRevision += 1;
     state.activeWorkspaceId = null;
+    get('sidebarAlerts').replaceChildren();
     state.activeBatchId = null;
     state.overview = null;
     state.assignments = [];
@@ -169,6 +174,7 @@ export function mountPortal(root, onView) {
     const ws = state.workspaces.find((w) => w.id === wsId);
     if (!ws || state.activeWorkspaceId || state.pendingWrites || state.loadStatus !== 'ready') return;
     state.activeWorkspaceId = ws.id;
+    get('toastContainer').replaceChildren();
     state.workingSemesterType = ws.type;
     state.filtersRestored = false;
     resetScheduleFilters();
@@ -189,20 +195,17 @@ export function mountPortal(root, onView) {
     if (state.activeWorkspaceId || state.pendingWrites || state.loadStatus !== 'ready') return;
 
     openCrudModal(
-      "Buat Projek / Workspace Baru",
+      "Buat Workspace",
       `
-        <div class="form-group" style="margin-bottom:10px;">
-          <label for="mWsName">Nama Projek / Workspace</label>
+        <div class="workspace-create-fields">
+        <div class="form-group">
+          <label for="mWsName">Nama Workspace</label>
           <input type="text" id="mWsName" class="input-control" placeholder="Contoh: Jadwal Ganjil 2026/2027" required />
         </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label for="mWsType">Jenis Workspace</label>
-            <select id="mWsType" class="select-control" required>
-              <option value="Ganjil">Ganjil</option>
-              <option value="Genap">Genap</option>
-            </select>
-          </div>
+          <fieldset id="mWsType" class="radio-field"><legend>Jenis Workspace</legend><div class="radio-cards">
+            <label><input type="radio" name="mWsType" value="Ganjil" checked /><span>Ganjil</span></label>
+            <label><input type="radio" name="mWsType" value="Genap" /><span>Genap</span></label>
+          </div></fieldset>
           <div class="form-group">
             <label for="mWsYear">Tahun Akademik</label>
             <input type="text" id="mWsYear" class="input-control" value="2026/2027" required />
@@ -211,12 +214,13 @@ export function mountPortal(root, onView) {
       `,
       async () => {
         const name = get("mWsName").value.trim();
-        const type = get("mWsType").value === "Genap" ? "Genap" : "Ganjil";
+        const type = radioValue('mWsType');
         const tahun = get("mWsYear").value.trim() || "2026/2027";
         if (!name) throw new Error("Nama workspace wajib diisi.");
 
         const newWs = {
           id: `ws-${crypto.randomUUID()}`,
+          createdAt: new Date().toISOString(),
           name,
           type,
           tahun_akademik: tahun,
@@ -233,22 +237,61 @@ export function mountPortal(root, onView) {
 
   }
 
-  async function deleteWorkspaceById(wsId) {
+  function deleteWorkspaceById(wsId) {
     if (state.activeWorkspaceId || state.pendingWrites || state.loadStatus !== 'ready') return;
     const target = state.workspaces.find((w) => w.id === wsId);
-    if (!target || !confirm(`Hapus workspace "${target.name}" beserta data dan jadwal miliknya? Tindakan ini tidak dapat dibatalkan.`)) return;
-    state.pendingWrites += 1;
-    try {
-      await apiFetch(`/workspaces/${encodeURIComponent(wsId)}`, { method: 'DELETE' });
-      removeStoredWorkspaces([wsId]);
-      state.batches = state.batches.filter((batch) => batch.workspace_id !== wsId);
-      publishView('#workspaceLandingTitle');
-      showToast(`Workspace "${target.name}" dihapus.`, "success");
-    } catch (err) {
-      showToast(`Workspace gagal dihapus: ${err.message}`, "error");
-    } finally {
-      state.pendingWrites -= 1;
-    }
+    if (!target) return;
+    confirmDelete('Hapus Workspace?', `Semua data input dan hasil jadwal di workspace “${target.name}” ikut terhapus. Tindakan ini tidak dapat dibatalkan.`, async () => {
+      state.pendingWrites += 1;
+      try {
+        await apiFetch(`/workspaces/${encodeURIComponent(wsId)}`, { method: 'DELETE' });
+        removeStoredWorkspaces([wsId]);
+        state.batches = state.batches.filter((batch) => batch.workspace_id !== wsId);
+        publishView('#workspaceLandingTitle');
+        showToast(`Workspace "${target.name}" dihapus.`, "success");
+      } finally {
+        state.pendingWrites -= 1;
+      }
+    }, target.name);
+  }
+
+  function confirmDelete(title, warning, action, name = null) {
+    const dialog = get('deleteDialog');
+    const input = get('deleteName');
+    const submit = get('deleteSubmit');
+    const error = get('deleteError');
+    get('deleteTitle').textContent = title;
+    get('deleteWarning').textContent = warning;
+    get('deleteNameWrap').hidden = name === null;
+    input.value = '';
+    error.textContent = '';
+    let busy = false;
+    const valid = () => name === null || input.value === name;
+    const sync = () => { submit.disabled = busy || !valid(); };
+    const cancel = get('deleteCancel');
+    cancel.onclick = () => dialog.close();
+    dialog.oncancel = (event) => { if (busy) event.preventDefault(); };
+    input.oninput = sync;
+    get('deleteForm').onsubmit = async (event) => {
+      event.preventDefault();
+      if (busy || !valid()) return;
+      busy = cancel.disabled = true;
+      input.readOnly = true;
+      error.textContent = '';
+      sync();
+      try {
+        await action();
+        if (dialog.open) dialog.close();
+      } catch (err) {
+        error.textContent = err.message;
+      } finally {
+        busy = cancel.disabled = input.readOnly = false;
+        sync();
+      }
+    };
+    sync();
+    dialog.showModal();
+    cancel.focus();
   }
 
   function workspaceCatalogUrl(path, workspaceId = state.activeWorkspaceId) {
@@ -288,12 +331,13 @@ export function mountPortal(root, onView) {
   }
 
   function showToast(message, type = "info", duration = 4300) {
-    const container = get("toastContainer");
+    const container = get(state.activeWorkspaceId ? "sidebarAlerts" : "toastContainer");
     if (!container || lifecycle.signal.aborted) return;
     const el = document.createElement("div");
     el.className = `toast ${type}`;
     el.textContent = message;
     container.appendChild(el);
+    while (container.children.length > 3) container.firstElementChild.remove();
     const timer = setTimeout(() => {
       el.remove();
       timers.delete(timer);
@@ -324,6 +368,7 @@ export function mountPortal(root, onView) {
     if (!getActiveWorkspace()) return;
     const target = Object.hasOwn(TAB_LABELS, tabName) ? tabName : "dashboard";
     state.activeTab = target;
+    if (target === 'dashboard' || target === 'ringkasan') loadModelMetrics();
 
     publishView(focus ? `#view-${target} h2` : undefined);
   }
@@ -339,10 +384,13 @@ export function mountPortal(root, onView) {
     }
   }
 
-  const SCHEDULE_FILTER_IDS = ["filterSemester", "filterKelas", "filterDosen", "filterRuangan", "filterTipe", "filterQuery"];
+  const radioValue = (id) => get(id).querySelector('input:checked')?.value ?? '';
+  const setRadio = (id, value) => get(id).querySelectorAll('input').forEach((input) => { input.checked = input.value === value; });
+  const SCHEDULE_FILTER_IDS = ["filterSemester", "filterKelas", "filterDosen", "filterRuangan", "filterQuery"];
 
   function resetScheduleFilters() {
     SCHEDULE_FILTER_IDS.forEach((id) => { get(id).value = ""; });
+    setRadio('filterTipe', '');
     state.pagination.schedule.page = 1;
     syncClearButtons();
   }
@@ -350,9 +398,16 @@ export function mountPortal(root, onView) {
   function setViewMode(mode) {
     state.viewMode = mode === "table" ? "table" : "calendar";
     writeStorage(STORAGE_KEYS.viewMode, state.viewMode);
-    get("viewModeCalendarBtn")?.classList.toggle("active", state.viewMode === "calendar");
-    get("viewModeTableBtn")?.classList.toggle("active", state.viewMode === "table");
+    syncViewMode();
     renderSchedule();
+  }
+
+  function syncViewMode() {
+    for (const [mode, id] of [['table', 'viewModeTableBtn'], ['calendar', 'viewModeCalendarBtn']]) {
+      const active = state.viewMode === mode;
+      get(id).classList.toggle('active', active);
+      get(id).setAttribute('aria-pressed', String(active));
+    }
   }
 
   function saveScheduleFilters() {
@@ -361,7 +416,7 @@ export function mountPortal(root, onView) {
       kelas: get("filterKelas")?.value || "",
       dosen: get("filterDosen")?.value || "",
       ruangan: get("filterRuangan")?.value || "",
-      tipe: get("filterTipe")?.value || "",
+      tipe: radioValue('filterTipe'),
       q: get("filterQuery")?.value || "",
     };
     writeStorage(`${STORAGE_KEYS.filters}_${state.activeWorkspaceId}`, JSON.stringify(payload));
@@ -387,7 +442,7 @@ export function mountPortal(root, onView) {
       setIfValid("filterKelas", saved.kelas);
       setIfValid("filterDosen", saved.dosen);
       setIfValid("filterRuangan", saved.ruangan);
-      setIfValid("filterTipe", saved.tipe);
+      setRadio('filterTipe', ['Teori', 'Praktikum'].includes(saved.tipe) ? saved.tipe : '');
       setIfValid("filterQuery", saved.q);
       syncClearButtons();
     } catch {}
@@ -740,13 +795,9 @@ export function mountPortal(root, onView) {
     })) reset();
   }
 
-  function removeWorkspaceRule(kind, id, reset) {
-    if (updateInputSnapshot((snap) => { snap[kind] = (snap[kind] || []).filter((row) => String(row.id) !== id); })) reset();
-  }
-
   function renderDashboard() {
     const notice = get("dashboardNotice");
-    const { master, batch, audit } = state.overview || {};
+    const { master, batch } = state.overview || {};
     const ready = state.loadStatus === "ready" && master;
     notice.hidden = Boolean(ready);
     get("dashboardSections").hidden = !ready;
@@ -762,15 +813,15 @@ export function mountPortal(root, onView) {
       const complete = state.wizard.completedSteps.has(index + 1);
       return `<li class="${complete ? 'is-complete' : ''}"><span class="step-index">${index + 1}</span><strong>${esc(label)}</strong><small>${complete ? 'Selesai' : 'Belum selesai'}</small></li>`;
     }).join('');
-    get("dashboardSchedule").textContent = state.assignments.length
-      ? `${batch.nama} · ${state.assignments.length} sesi · ${new Set(state.assignments.map((item) => item.room_id)).size} ruang`
-      : state.wizard.maxUnlockedStep === 6
-        ? "Input siap. Buka tahap Optimasi untuk membuat jadwal."
-        : "Belum ada jadwal tersimpan. Lengkapi input di Buat Jadwal.";
-    const rules = Object.values(audit || {});
-    get("dashboardAudit").textContent = rules.length
-      ? `${rules.filter((r) => !r.findings.length && !r.missing).length} lulus · ${rules.filter((r) => r.findings.length).length} dilanggar · ${rules.filter((r) => !r.findings.length && r.missing).length} tidak dapat diverifikasi`
-      : "Pemeriksaan tersedia setelah hasil jadwal disimpan.";
+    const last = getActiveWorkspace().lastSolve ?? (batch?.solver_status ? {
+      status: batch.solver_status, duration: batch.solve_time_seconds, date: batch.created_at,
+    } : null);
+    const date = last?.date && new Date(last.date.replace(' ', 'T'));
+    get('dashboardSolver').innerHTML = last ? `<dl class="dashboard-facts">${[
+      ['Status solver', last.status], ['Durasi', formatDuration(last.duration)],
+      ['Tanggal solving', date && Number.isFinite(date.getTime()) ? date.toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' }) : 'Tidak tercatat'],
+    ].map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`
+      : '<p class="audit-description">Belum pernah dilakukan solving.</p>';
   }
 
   const IMPORT_TYPES = {
@@ -807,6 +858,7 @@ export function mountPortal(root, onView) {
     get("importTitle").textContent = `Impor ${config.title}`;
     search.value = "";
     get("importAssignmentFilters").hidden = !assignments;
+    dialog.classList.toggle('assignment-import', assignments);
     if (assignments) {
       source.innerHTML = `<option value="">Katalog acuan (${esc(workspace.type)})</option>` + state.workspaces
         .map((ws) => `<option value="${esc(ws.id)}">${esc(ws.name)} (${esc(ws.type)} ${esc(ws.tahun_akademik)})${ws === workspace ? ' — aktif' : ''}</option>`).join("");
@@ -831,7 +883,7 @@ export function mountPortal(root, onView) {
         }
       });
       empty.hidden = [...choices.children].some((entry) => !entry.hidden);
-      empty.textContent = list.length ? "Tidak ada data yang cocok dengan filter."
+      get('importEmptyText').textContent = list.length ? "Tidak ada data yang cocok dengan filter."
         : "Belum ada data di sumber ini. Pilih sumber lain atau tambahkan data terlebih dahulu.";
       choices.closest('.import-results').scrollTop = 0;
       sync();
@@ -1008,7 +1060,7 @@ export function mountPortal(root, onView) {
     const kelas = get("filterKelas").value;
     const dosen = get("filterDosen").value;
     const ruang = get("filterRuangan").value;
-    const tipe = get("filterTipe").value;
+    const tipe = radioValue('filterTipe');
     const q = (get("filterQuery").value || "").trim().toLowerCase();
 
     return state.assignments.filter((a) => {
@@ -1145,22 +1197,28 @@ export function mountPortal(root, onView) {
     get('auditFindingsDialog').showModal();
   });
 
-  listen(get('openModelWorkbook'), 'click', async () => {
-    const button = get('openModelWorkbook');
-    const output = get('modelWorkbook');
-    button.disabled = true;
-    output.textContent = 'Memuat workbook…';
+  let modelMetricsStatus = 'idle';
+  async function loadModelMetrics() {
+    if (modelMetricsStatus !== 'idle') return;
+    modelMetricsStatus = 'loading';
+    const summary = get('modelWorkbook');
+    const dashboard = get('dashboardModelMetrics');
+    summary.textContent = dashboard.textContent = 'Memuat metrik workbook…';
     try {
-      const sheets = await apiFetch('/import/model-workbook');
-      output.innerHTML = Object.entries(sheets).map(([name, rows]) =>
-        `<details class="summary-sheet"><summary>${esc(name)}</summary><div class="table-responsive"><table class="campus-table" aria-label="${esc(name)}"><tbody>${rows.map((row) => `<tr>${row.map((value) => `<td>${esc(value)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`).join('');
-      button.hidden = true;
+      const sheets = await apiFetch(`/import/model-workbook?sheet=${encodeURIComponent(METRICS_SHEET)}`);
+      const sections = parseMetrics(sheets[METRICS_SHEET] ?? []);
+      summary.innerHTML = workbookSections(sections, esc) || '<p>Sheet ringkasan kosong.</p>';
+      dashboard.innerHTML = dashboardMetrics(sections, esc);
+      modelMetricsStatus = 'ready';
     } catch (error) {
-      output.textContent = error.message;
-    } finally {
-      button.disabled = false;
+      if (lifecycle.signal.aborted) return;
+      modelMetricsStatus = 'idle';
+      for (const target of [summary, dashboard]) {
+        target.innerHTML = `<p>${esc(error.message)}</p><button class="btn btn-outline btn-sm" type="button">Muat Ulang Metrik</button>`;
+        listen(target.querySelector('button'), 'click', loadModelMetrics);
+      }
     }
-  });
+  }
 
   function renderScheduleCalendar(items) {
     const calBox = get("scheduleCalendarContainer");
@@ -1321,10 +1379,6 @@ export function mountPortal(root, onView) {
   }
 
   // ---------------- Official Print View ----------------
-  function formatTimeDots(t) {
-    return String(t || "").replace(":", ".");
-  }
-
   function renderOfficialPrintView(items = state.assignments) {
     const tbody = get("officialPrintTableBody");
     if (!tbody) return;
@@ -1346,15 +1400,14 @@ export function mountPortal(root, onView) {
 
     tbody.innerHTML = rows
       .map((a) => {
-        const jenis = String(a.tipe_pertemuan || "").toUpperCase();
         return `
           <tr>
-            <td class="col-hari">${esc(String(a.hari || "").toUpperCase())}</td>
-            <td class="col-jam">${esc(formatTimeDots(a.jam_mulai))} - ${esc(formatTimeDots(a.jam_selesai))}</td>
-            <td class="col-jenis">${esc(jenis)}</td>
-            <td class="col-mk">${esc(a.nama_mk)}</td>
+            <td class="col-hari">${esc(a.hari)}</td>
+            <td class="col-jam">${esc(a.jam_mulai.slice(0, 5))} - ${esc(a.jam_selesai.slice(0, 5))}</td>
+            <td class="col-jenis">${esc(a.tipe_pertemuan)} - ${esc(a.sks ?? '—')} SKS</td>
+            <td class="col-mk">${esc(a.kode_mk)} - ${esc(a.nama_mk)}</td>
             <td class="col-kelas">${esc(a.nama_kelas)}</td>
-            <td class="col-ruangan">${esc(a.kode_ruangan)}</td>
+            <td class="col-ruangan">${esc(a.kode_ruangan)}${a.gedung !== '-' ? ` - ${esc(a.gedung)}` : ''}</td>
             <td class="col-dosen">${esc(a.dosen_pengampu)}</td>
           </tr>
         `;
@@ -1431,11 +1484,46 @@ export function mountPortal(root, onView) {
   function syncStep6PeriodPreview() {
     const sem = getActiveWorkspace()?.type || "-";
     const yr = getActiveWorkspace()?.tahun_akademik || "-";
-    const elSem = get("genSemesterDisplay");
-    const elYr = get("genTahunDisplay");
-    if (elSem) elSem.value = sem;
-    if (elYr) elYr.value = yr;
     get("genHistoryLabel").placeholder = `Jadwal ${sem} ${yr}`;
+  }
+
+  function syncWizardForm(step) {
+    const submit = get(`s${step}SubmitBtn`);
+    const form = submit.form;
+    const fields = [...form.querySelectorAll('input:not([type="hidden"]):not([readonly]), select')];
+    const editing = Boolean(form.querySelector('input[type="hidden"]').value);
+    const started = fields.some((field) => {
+      const initial = field.id === 's1Semester' ? (state.workingSemesterType === 'Genap' ? '2' : '1') : field.defaultValue ?? '';
+      return field.type === 'radio' ? field.checked !== field.defaultChecked : field.validity.badInput || field.value !== initial;
+    });
+    const missing = fields.some((field) => field.required && (field.type === 'radio' ? field.validity.valueMissing : !field.value.trim() && !field.validity.badInput));
+    let issue = missing ? 'Lengkapi kolom wajib.' : fields.find((field) => !field.validity.valid)?.validationMessage;
+
+    if (!issue && step === 1) {
+      const total = Number(get('s1TotalSks').value);
+      if (total < 1 || total > 8) issue = 'Total SKS harus antara 1 dan 8.';
+    }
+    if (!issue && (step === 4 || step === 5) && get(`s${step}Mulai`).valueAsNumber >= get(`s${step}Selesai`).valueAsNumber) {
+      issue = 'Jam selesai harus setelah jam mulai.';
+    }
+
+    const card = form.closest('.wizard-input-card');
+    card.dataset.formState = editing ? 'editing' : issue ? (started ? 'incomplete' : 'idle') : 'ready';
+    const message = editing ? `Mode edit. ${issue || 'Perubahan siap disimpan.'}` : issue || 'Data siap ditambahkan.';
+    const status = get(`s${step}FormStatus`);
+    if (status.textContent !== message) status.textContent = message;
+    submit.disabled = Boolean(issue);
+    return !issue;
+  }
+
+  function setWizardFormMode(step, addLabel) {
+    const submit = get(`s${step}SubmitBtn`);
+    submit.textContent = addLabel || 'Simpan Perubahan';
+    get(`s${step}CancelEditBtn`).hidden = Boolean(addLabel);
+    get(`s${step}ClearBtn`).hidden = !addLabel;
+    if (step === 3) get('btnOpenAddDosenModal').hidden = !addLabel;
+    submit.form.parentElement.scrollTop = 0;
+    syncWizardForm(step);
   }
 
   function updateWizardStatus() {
@@ -1450,6 +1538,7 @@ export function mountPortal(root, onView) {
   }
 
   function resetWizard() {
+    state.wizard.selections.clear();
     state.wizard.currentStep = 1;
     state.wizard.completedSteps = new Set(getActiveWorkspace()?.completedSteps || []);
     state.wizard.maxUnlockedStep = Math.min(6, Math.max(0, ...state.wizard.completedSteps) + 1);
@@ -1463,7 +1552,9 @@ export function mountPortal(root, onView) {
       option.hidden = option.disabled;
     });
     get("s1Semester").value = state.workingSemesterType === "Genap" ? "2" : "1";
-    get("optimizeProgressBox").style.display = "none";
+    syncWizardForm(1);
+    setSolverClock();
+    get('solverLog').textContent = 'Belum ada log. Jalankan optimasi untuk memulai.';
     get("genSuccessBox").style.display = "none";
     updateWizardStepperUI();
     syncStep6PeriodPreview();
@@ -1494,10 +1585,14 @@ export function mountPortal(root, onView) {
     renderStep4RoomBlockTable();
     renderStep5DosenBlockTable();
     renderStep6Summary();
+    for (let step = 1; step <= 5; step++) syncSelection(step);
+    for (let step = 1; step <= 5; step++) syncWizardForm(step);
     updateWizardStepperUI();
   }
 
   function wizardRowActions(step, attribute, id, label) {
+    const selection = state.wizard.selections.get(step);
+    if (selection) return `<input class="wizard-row-choice" type="checkbox" value="${esc(id)}" aria-label="Pilih ${esc(label)}" ${selection.has(String(id)) ? 'checked' : ''}>`;
     const actions = [
       ['edit', 'Edit', 'm14 6 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z'],
       ['del', 'Hapus', 'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5'],
@@ -1507,6 +1602,62 @@ export function mountPortal(root, onView) {
         data-${attribute}="${esc(id)}" aria-label="${name} ${esc(label)}" title="${name}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>
       </button>`).join('')}</div>`;
+  }
+
+  function emptyRow(columns, message) {
+    return `<tr class="table-empty"><td colspan="${columns}"><div class="wizard-empty-message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 13l3-7h10l3 7v5H4zm0 0h5l1 2h4l1-2h5"/></svg><span>${esc(message)}</span></div></td></tr>`;
+  }
+
+  function wizardList(step) {
+    return get(`wizardStepPanel${step}`).firstElementChild;
+  }
+
+  function syncSelection(step) {
+    const card = wizardList(step);
+    const items = [...card.querySelectorAll('.wizard-row-choice')];
+    const toolbar = card.querySelector('.wizard-selection');
+    const selection = state.wizard.selections.get(step);
+    card.querySelector('[data-list-title]').hidden = Boolean(selection);
+    toolbar.hidden = !selection;
+    card.querySelector('thead th:last-child').textContent = selection ? 'Pilih' : 'Aksi';
+    if (!selection) return;
+    selection.clear();
+    for (const item of items) if (item.checked) selection.add(item.value);
+    toolbar.querySelector('[data-select-action="all"]').disabled = !items.some((item) => !item.checked);
+    const remove = toolbar.querySelector('[data-select-action="delete"]');
+    remove.disabled = !selection.size;
+    remove.textContent = `Hapus Terpilih${selection.size ? ` (${selection.size})` : ''}`;
+  }
+
+  function requestDeleteRows(step, ids) {
+    const master = state.overview?.master;
+    if (!master || !ids.length) return;
+    const selected = new Set(ids);
+    const kind = ['courses', 'rooms', 'assignments_input', 'room_blocks', 'lecturer_unavailability'][step - 1];
+    const key = (row) => step === 1 ? row.kode_mk : step === 2 ? row.kode_ruangan : step === 3 ? assignmentKey(row) : String(row.id);
+    const removed = master[kind].filter((row) => selected.has(key(row)));
+    if (!removed.length) return;
+    const count = removed.length;
+    confirmDelete('Hapus Data?', `Hapus ${count} data dari workspace ini? Tindakan ini tidak dapat dibatalkan.`, () => {
+      const current = state.overview.master;
+      if (step === 1 && current.assignments_input.some((a) => removed.some((row) => row.id === a.course_id))) {
+        throw new Error('Hapus penugasan yang menggunakan mata kuliah terpilih terlebih dahulu.');
+      }
+      const rooms = current.rooms.filter((row) => !selected.has(row.kode_ruangan));
+      if (step === 2 && (current.assignments_input.some((a) => !assignmentIssue(a, current) && assignmentIssue(a, { ...current, rooms })) ||
+          current.room_blocks.some((row) => removed.some((room) => room.id === row.room_id)))) {
+        throw new Error('Ruangan terpilih masih diperlukan oleh penugasan atau aturan blokir.');
+      }
+      const editing = get(`s${step}SubmitBtn`).form.querySelector('input[type="hidden"]').value;
+      if (!updateInputSnapshot((snap) => { snap[kind] = snap[kind].filter((row) => !selected.has(key(row))); })) {
+        throw new Error('Data belum dapat dihapus. Coba lagi setelah perubahan lain selesai.');
+      }
+      if (selected.has(editing)) wizardForms[step - 1].reset();
+      const card = wizardList(step);
+      const focus = state.wizard.selections.has(step) ? '[data-select-action="cancel"]' : '[data-select-action="start"]';
+      requestAnimationFrame(() => card.querySelector(focus).focus());
+      showToast(`${count} data dihapus dari workspace.`, 'success');
+    });
   }
 
   // --- Step 1: Master Kurikulum MK ---
@@ -1519,7 +1670,7 @@ export function mountPortal(root, onView) {
     );
     const tbody = get("s1CourseTableBody");
     if (rows.length === 0) {
-      tbody.innerHTML = `<tr class="table-empty"><td colspan="7">${search ? "Tidak ada input mata kuliah yang cocok." : "Belum ada input manual. Gunakan form atau buka Impor Mata Kuliah."}</td></tr>`;
+      tbody.innerHTML = emptyRow(7, search ? 'Tidak ada mata kuliah yang cocok.' : 'Belum ada input manual. Gunakan form atau buka Impor Mata Kuliah.');
       return;
     }
     tbody.innerHTML = rows
@@ -1553,21 +1704,20 @@ export function mountPortal(root, onView) {
         get("s1NamaInggris").value = c.nama_inggris || "";
         get("s1SksTeori").value = c.sks_teori;
         get("s1SksPrak").value = c.sks_praktikum;
-        get("s1TotalSks").value = c.total_sks;
-        get("s1TipeMk").value = c.tipe === "pilihan" ? "Pilihan" : "Wajib";
+        get("s1TotalSks").value = Number(c.sks_teori) + Number(c.sks_praktikum);
+        setRadio('s1TipeMk', c.tipe === 'pilihan' ? 'Pilihan' : 'Wajib');
         const s1SemEl = get("s1Semester");
         if (s1SemEl) s1SemEl.value = String(c.semester || 1);
         get("s1KategoriKur").value = c.kategori_kurikulum && c.kategori_kurikulum !== "-" ? c.kategori_kurikulum : "";
         get("s1Rumpun").value = c.rumpun_peminatan && c.rumpun_peminatan !== "-" ? c.rumpun_peminatan : "";
         get("s1Prasyarat").value = c.prasyarat && c.prasyarat !== "-" ? c.prasyarat : "";
-        get("s1SubmitBtn").textContent = "Simpan Perubahan";
-        get("s1CancelEditBtn").style.display = "inline-flex";
+        setWizardFormMode(1);
         get("s1KodeMk").focus();
       });
     });
 
     tbody.querySelectorAll(".btn-s1-del").forEach((b) => {
-      b.addEventListener("click", () => handleDeleteCourse(b.dataset.kode));
+      b.addEventListener("click", () => requestDeleteRows(1, [b.dataset.kode]));
     });
   }
 
@@ -1575,18 +1725,8 @@ export function mountPortal(root, onView) {
     get("step1CourseForm").reset();
     get("s1Semester").value = state.workingSemesterType === "Genap" ? "2" : "1";
     get("s1EditingKode").value = "";
-    get("s1TipeMk").value = "";
     get("s1KategoriKur").value = "";
-    get("s1SubmitBtn").textContent = "Tambah Mata Kuliah";
-    get("s1CancelEditBtn").style.display = "none";
-  }
-
-  function handleDeleteCourse(kodeMk) {
-    const course = state.overview.master.courses.find((row) => row.kode_mk === kodeMk);
-    if (state.overview.master.assignments_input.some((a) => a.course_id === course.id)) {
-      return showToast("Hapus penugasan mata kuliah ini terlebih dahulu.", "error");
-    }
-    if (updateInputSnapshot((snap) => { snap.courses = snap.courses.filter((row) => row.id !== course.id); })) resetStep1Form();
+    setWizardFormMode(1, "Tambah Mata Kuliah");
   }
 
   // --- Step 2: Master Ruangan & Lab ---
@@ -1599,7 +1739,7 @@ export function mountPortal(root, onView) {
     );
     const tbody = get("s2RoomTableBody");
     if (rows.length === 0) {
-      tbody.innerHTML = `<tr class="table-empty"><td colspan="5">${search ? "Tidak ada input ruangan yang cocok." : "Belum ada input manual. Gunakan form atau buka Impor Ruangan & Lab."}</td></tr>`;
+      tbody.innerHTML = emptyRow(5, search ? 'Tidak ada ruangan yang cocok.' : 'Belum ada input manual. Gunakan form atau buka Impor Ruangan & Lab.');
       return;
     }
     tbody.innerHTML = rows
@@ -1622,35 +1762,22 @@ export function mountPortal(root, onView) {
         get("s2EditingKode").value = r.kode_ruangan;
         get("s2KodeRuangan").value = r.kode_ruangan;
         get("s2Gedung").value = r.gedung;
-        get("s2Kategori").value = r.kategori;
+        setRadio('s2Kategori', roomIsLab(r) ? 'Kelas Praktikum' : 'Kelas Teori');
         get("s2Kapasitas").value = r.kapasitas;
-        get("s2SubmitBtn").textContent = "Simpan Perubahan";
-        get("s2CancelEditBtn").style.display = "inline-flex";
+        setWizardFormMode(2);
         get("s2KodeRuangan").focus();
       });
     });
 
     tbody.querySelectorAll(".btn-s2-del").forEach((b) => {
-      b.addEventListener("click", () => handleDeleteRoom(b.dataset.kode));
+      b.addEventListener("click", () => requestDeleteRows(2, [b.dataset.kode]));
     });
   }
 
   function resetStep2Form() {
     get("step2RoomForm").reset();
     get("s2EditingKode").value = "";
-    get("s2Kategori").value = "";
-    get("s2SubmitBtn").textContent = "Tambah Ruangan";
-    get("s2CancelEditBtn").style.display = "none";
-  }
-
-  function handleDeleteRoom(kodeRuangan) {
-    const master = state.overview.master;
-    const rooms = master.rooms.filter((row) => row.kode_ruangan !== kodeRuangan);
-    if (master.assignments_input.some((a) => assignmentIssue(a, { ...master, rooms })) ||
-        master.room_blocks.some((row) => row.kode_ruangan === kodeRuangan)) {
-      return showToast("Ruangan masih diperlukan oleh penugasan atau aturan blokir di workspace ini.", "error");
-    }
-    if (updateInputSnapshot((snap) => { snap.rooms = snap.rooms.filter((row) => row.kode_ruangan !== kodeRuangan); })) resetStep2Form();
+    setWizardFormMode(2, "Tambah Ruangan");
   }
 
   // --- Step 3: Penugasan Mengajar ---
@@ -1714,7 +1841,7 @@ export function mountPortal(root, onView) {
 
     const tbody = get("s3AssignmentTableBody");
     if (rows.length === 0) {
-      tbody.innerHTML = `<tr class="table-empty"><td colspan="7">${search || semFilter ? "Tidak ada input penugasan yang cocok." : "Belum ada input manual. Gunakan form atau buka Impor Penugasan."}</td></tr>`;
+      tbody.innerHTML = emptyRow(7, search || semFilter ? 'Tidak ada penugasan yang cocok.' : 'Belum ada input manual. Gunakan form atau buka Impor Penugasan.');
       return;
     }
 
@@ -1743,17 +1870,13 @@ export function mountPortal(root, onView) {
         populateAssignmentClasses();
         get("s3Kelas").value = String(a.class_id);
         get("s3Dosen").value = String(a.lecturer_id);
-        get("s3SubmitBtn").textContent = "Simpan Perubahan";
-        get("s3CancelEditBtn").style.display = "inline-flex";
+        setWizardFormMode(3);
         get("s3KodeMk").focus();
       });
     });
 
     tbody.querySelectorAll(".btn-s3-del").forEach((b) => {
-      b.addEventListener("click", () => {
-        if (updateInputSnapshot((snap) => { snap.assignments_input = snap.assignments_input.filter((row) => assignmentKey(row) !== b.dataset.id); }) &&
-            get("s3EditingId").value === b.dataset.id) resetStep3Form();
-      });
+      b.addEventListener("click", () => requestDeleteRows(3, [b.dataset.id]));
     });
   }
 
@@ -1762,16 +1885,17 @@ export function mountPortal(root, onView) {
     get("s3EditingId").value = "";
     get("s3KodeMk").value = "";
     get("s3Semester").value = "";
+    populateAssignmentClasses();
     get("s3Dosen").value = "";
-    get("s3SubmitBtn").textContent = "Tambah Penugasan";
-    get("s3CancelEditBtn").style.display = "none";
+    setWizardFormMode(3, "Tambah Penugasan");
   }
 
   // --- Step 4 & Step 5 Selects (Blank default per user preference) ---
   function populateStep4And5Selects() {
     const m = (state.overview && state.overview.master) || {};
     const rooms = m.rooms || [];
-    const lecturers = m.lecturers || [];
+    const lecturerIds = new Set(m.assignments_input?.map((row) => row.lecturer_id));
+    const lecturers = (m.lecturers || []).filter((row) => lecturerIds.has(row.id));
 
     const rSel = get("s4KodeRuangan");
     const prevR = rSel.value;
@@ -1784,8 +1908,8 @@ export function mountPortal(root, onView) {
     const prevD = dSel.value;
     dSel.innerHTML =
       `<option value="" hidden></option>` +
-      lecturers.map((d) => `<option value="${esc(d.nama_dosen)}">${esc(d.nama_dosen)}</option>`).join("");
-    dSel.value = prevD && lecturers.some((d) => d.nama_dosen === prevD) ? prevD : "";
+      lecturers.map((d) => `<option value="${esc(d.id)}">${esc(d.nama_dosen)}</option>`).join("");
+    dSel.value = lecturers.some((d) => String(d.id) === prevD) ? prevD : '';
   }
 
   function renderStep4RoomBlockTable() {
@@ -1793,7 +1917,7 @@ export function mountPortal(root, onView) {
     const blocks = m.room_blocks || [];
     const tbody = get("s4RoomBlockTableBody");
     if (blocks.length === 0) {
-      tbody.innerHTML = `<tr class="table-empty"><td colspan="6">Belum ada aturan blokir ruangan.</td></tr>`;
+      tbody.innerHTML = emptyRow(6, 'Belum ada aturan blokir ruangan.');
       return;
     }
     tbody.innerHTML = blocks
@@ -1820,14 +1944,13 @@ export function mountPortal(root, onView) {
         get("s4Mulai").value = b.jam_mulai;
         get("s4Selesai").value = b.jam_selesai;
         get("s4Ket").value = b.keterangan;
-        get("s4SubmitBtn").textContent = "Simpan Perubahan";
-        get("s4CancelEditBtn").style.display = "inline-flex";
+        setWizardFormMode(4);
         get("s4KodeRuangan").focus();
       });
     });
 
     tbody.querySelectorAll(".btn-s4-del").forEach((btn) => {
-      btn.addEventListener("click", () => removeWorkspaceRule("room_blocks", btn.dataset.id, resetStep4Form));
+      btn.addEventListener("click", () => requestDeleteRows(4, [btn.dataset.id]));
     });
   }
 
@@ -1839,8 +1962,7 @@ export function mountPortal(root, onView) {
     get("s4Mulai").value = "";
     get("s4Selesai").value = "";
     get("s4Ket").value = "";
-    get("s4SubmitBtn").textContent = "Tambah Blokir Ruangan";
-    get("s4CancelEditBtn").style.display = "none";
+    setWizardFormMode(4, "Tambah Blokir Ruangan");
   }
 
   function renderStep5DosenBlockTable() {
@@ -1848,7 +1970,7 @@ export function mountPortal(root, onView) {
     const rules = m.lecturer_unavailability || [];
     const tbody = get("s5DosenBlockTableBody");
     if (rules.length === 0) {
-      tbody.innerHTML = `<tr class="table-empty"><td colspan="6">Belum ada aturan dosen berhalangan.</td></tr>`;
+      tbody.innerHTML = emptyRow(6, 'Belum ada aturan dosen berhalangan.');
       return;
     }
     tbody.innerHTML = rules
@@ -1870,19 +1992,18 @@ export function mountPortal(root, onView) {
         const r = (state.overview.master.lecturer_unavailability || []).find((x) => String(x.id) === String(btn.dataset.id));
         if (!r) return;
         get("s5EditingId").value = r.id;
-        get("s5NamaDosen").value = r.nama_dosen;
+        get("s5NamaDosen").value = String(r.lecturer_id);
         get("s5Hari").value = r.hari;
         get("s5Mulai").value = r.jam_mulai;
         get("s5Selesai").value = r.jam_selesai;
         get("s5Ket").value = r.keterangan || "";
-        get("s5SubmitBtn").textContent = "Simpan Perubahan";
-        get("s5CancelEditBtn").style.display = "inline-flex";
+        setWizardFormMode(5);
         get("s5NamaDosen").focus();
       });
     });
 
     tbody.querySelectorAll(".btn-s5-del").forEach((btn) => {
-      btn.addEventListener("click", () => removeWorkspaceRule("lecturer_unavailability", btn.dataset.id, resetStep5Form));
+      btn.addEventListener("click", () => requestDeleteRows(5, [btn.dataset.id]));
     });
   }
 
@@ -1894,8 +2015,7 @@ export function mountPortal(root, onView) {
     get("s5Mulai").value = "";
     get("s5Selesai").value = "";
     get("s5Ket").value = "";
-    get("s5SubmitBtn").textContent = "Tambah Dosen Berhalangan";
-    get("s5CancelEditBtn").style.display = "none";
+    setWizardFormMode(5, "Tambah Dosen Berhalangan");
   }
 
   function renderStep6Summary() {
@@ -1905,13 +2025,14 @@ export function mountPortal(root, onView) {
     const issue = !m.assignments_input?.length ? "Tambahkan atau impor penugasan terlebih dahulu."
       : m.assignments_input.map((a) => assignmentIssue(a, m)).find(Boolean);
     get("optimizeReadiness").textContent = issue || "Optimasi menggunakan input manual dan hasil impor workspace ini.";
-    get("btnRunOptimize").disabled = Boolean(issue || state.pendingWrites);
+    get("btnRunOptimize").disabled = Boolean(issue || state.pendingWrites || !get('solverTimeoutSelect').validity.valid);
+    get('solverChangeLimit').disabled = Boolean(state.pendingWrites);
     const stats = [
-      { label: "Mata Kuliah (Step 1)", val: (m.courses || []).length },
-      { label: "Ruangan & Lab (Step 2)", val: (m.rooms || []).length },
-      { label: "Penugasan Rombel (Step 3)", val: (m.assignments_input || []).length },
-      { label: "Blokir Ruangan (Step 4)", val: (m.room_blocks || []).length },
-      { label: "Dosen Berhalangan (Step 5)", val: (m.lecturer_unavailability || []).length },
+      { label: "Mata Kuliah", val: (m.courses || []).length },
+      { label: "Ruangan", val: (m.rooms || []).length },
+      { label: "Penugasan", val: (m.assignments_input || []).length },
+      { label: "Blokir Ruangan", val: (m.room_blocks || []).length },
+      { label: "Dosen Berhalangan", val: (m.lecturer_unavailability || []).length },
     ];
     grid.innerHTML = stats
       .map((s) => `<div class="gen-summary-item"><span>${esc(s.label)}</span><strong>${s.val}</strong></div>`)
@@ -1923,14 +2044,15 @@ export function mountPortal(root, onView) {
     state.crudModalContext = { onSubmit };
     get("crudModalTitle").textContent = title;
     get("crudModalFields").innerHTML = fieldsHtml;
-    get("crudModal").classList.add("open");
+    get('crudError').textContent = '';
+    get("crudModal").showModal();
     const firstInput = root.querySelector("#crudModalFields input, #crudModalFields select");
     if (firstInput) firstInput.focus();
   }
 
   function closeCrudModal() {
     state.crudModalContext = null;
-    get("crudModal").classList.remove("open");
+    if (get('crudModal').open) get('crudModal').close();
   }
 
   function openLecturerCrudModal(lec = null) {
@@ -1995,8 +2117,7 @@ export function mountPortal(root, onView) {
 
   const savedMode = readStorage(STORAGE_KEYS.viewMode, "calendar");
   state.viewMode = savedMode === "table" ? "table" : "calendar";
-  get("viewModeCalendarBtn").classList.toggle("active", state.viewMode === "calendar");
-  get("viewModeTableBtn").classList.toggle("active", state.viewMode === "table");
+  syncViewMode();
 
   loadWorkspacesFromStorage();
   listen(get("btnRetryWorkspaceData"), "click", loadPortalData);
@@ -2038,11 +2159,16 @@ export function mountPortal(root, onView) {
   });
   listen(get("crudModalForm"), "submit", async (e) => {
     e.preventDefault();
-    if (!state.crudModalContext || !state.crudModalContext.onSubmit) return;
+    const save = get('btnSaveCrudModal');
+    if (!state.crudModalContext?.onSubmit || save.disabled) return;
+    save.disabled = true;
+    get('crudError').textContent = '';
     try {
       await state.crudModalContext.onSubmit();
     } catch (err) {
-      showToast(err.message, "error");
+      get('crudError').textContent = err.message;
+    } finally {
+      save.disabled = false;
     }
   });
   listen(document, "keydown", (e) => {
@@ -2064,15 +2190,14 @@ export function mountPortal(root, onView) {
   const s1P = get("s1SksPrak");
   const s1Tot = get("s1TotalSks");
   const updateS1Total = () => {
-    s1Tot.value = Number(s1T.value || 0) + Number(s1P.value || 0);
+    s1Tot.value = s1T.value !== '' && s1P.value !== '' ? Number(s1T.value) + Number(s1P.value) : '';
   };
   listen(s1T, "input", updateS1Total);
   listen(s1P, "input", updateS1Total);
   listen(get("s1CancelEditBtn"), "click", resetStep1Form);
-  listen(get("s1CourseSearch"), "input", renderStep1CourseTable);
   listen(get("step1CourseForm"), "submit", async (e) => {
     e.preventDefault();
-    if (state.pendingWrites || state.loadStatus !== "ready") return;
+    if (!syncWizardForm(1) || state.pendingWrites || state.loadStatus !== "ready") return;
     const editingKode = get("s1EditingKode").value;
     const existingCourse = editingKode
       ? (state.overview?.master?.all_courses || state.overview?.master?.courses || []).find(
@@ -2081,7 +2206,7 @@ export function mountPortal(root, onView) {
       : null;
     const sksTeori = Number(s1T.value || 0);
     const sksPrak = Number(s1P.value || 0);
-    const tipeRaw = get("s1TipeMk").value || "Wajib";
+    const tipeRaw = radioValue('s1TipeMk');
     const payload = {
       kode_mk: get("s1KodeMk").value.trim(),
       nama_mk: get("s1NamaMk").value.trim(),
@@ -2134,15 +2259,14 @@ export function mountPortal(root, onView) {
 
   // Step 2 Form: Ruangan & Lab CRUD
   listen(get("s2CancelEditBtn"), "click", resetStep2Form);
-  listen(get("s2RoomSearch"), "input", renderStep2RoomTable);
   listen(get("step2RoomForm"), "submit", async (e) => {
     e.preventDefault();
-    if (state.pendingWrites || state.loadStatus !== "ready") return;
+    if (!syncWizardForm(2) || state.pendingWrites || state.loadStatus !== "ready") return;
     const editingKode = get("s2EditingKode").value;
     const payload = {
       kode_ruangan: get("s2KodeRuangan").value.trim(),
       gedung: get("s2Gedung").value.trim(),
-      kategori: get("s2Kategori").value,
+      kategori: radioValue('s2Kategori'),
       kapasitas: Number(get("s2Kapasitas")?.value || 40),
       is_shared: true,
     };
@@ -2173,8 +2297,6 @@ export function mountPortal(root, onView) {
   // Step 3 Form: Penugasan Mengajar CRUD
   listen(get("btnOpenAddDosenModal"), "click", () => openLecturerCrudModal());
   listen(get("s3CancelEditBtn"), "click", resetStep3Form);
-  listen(get("s3SemesterFilter"), "change", renderStep3AssignmentTable);
-  listen(get("s3SearchInput"), "input", renderStep3AssignmentTable);
   listen(get("s3Semester"), "change", populateAssignmentClasses);
   listen(get("s3KodeMk"), "change", (e) => {
     const course = state.overview?.master.courses.find((row) => row.kode_mk === e.target.value);
@@ -2183,6 +2305,7 @@ export function mountPortal(root, onView) {
   });
   listen(get("step3AssignmentForm"), "submit", (e) => {
     e.preventDefault();
+    if (!syncWizardForm(3)) return;
     const master = state.overview?.master;
     if (!master) return;
     const code = get("s3KodeMk").value;
@@ -2207,51 +2330,142 @@ export function mountPortal(root, onView) {
   listen(get("s5CancelEditBtn"), "click", resetStep5Form);
   listen(get("step4RoomBlockForm"), "submit", (event) => {
     event.preventDefault();
+    if (!syncWizardForm(4)) return;
     const room = state.overview?.master?.rooms.find((row) => row.kode_ruangan === get("s4KodeRuangan").value);
     if (!room) return;
     saveWorkspaceRule("room_blocks", "s4", { room_id: room.id, kode_ruangan: room.kode_ruangan }, resetStep4Form);
   });
   listen(get("step5DosenBlockForm"), "submit", (event) => {
     event.preventDefault();
-    const lecturer = state.overview?.master?.lecturers.find((row) => row.nama_dosen === get("s5NamaDosen").value);
+    if (!syncWizardForm(5)) return;
+    const lecturer = state.overview?.master?.lecturers.find((row) => String(row.id) === get('s5NamaDosen').value);
     if (!lecturer) return;
     saveWorkspaceRule("lecturer_unavailability", "s5", { lecturer_id: lecturer.id, nama_dosen: lecturer.nama_dosen, tipe: "unavailable" }, resetStep5Form);
   });
 
+  const wizardForms = [
+    { reset: resetStep1Form, render: renderStep1CourseTable, filters: [['s1CourseSearch', 'input']] },
+    { reset: resetStep2Form, render: renderStep2RoomTable, filters: [['s2RoomSearch', 'input']] },
+    { reset: resetStep3Form, render: renderStep3AssignmentTable, filters: [['s3SearchInput', 'input'], ['s3SemesterFilter', 'change']] },
+    { reset: resetStep4Form, render: renderStep4RoomBlockTable, filters: [] },
+    { reset: resetStep5Form, render: renderStep5DosenBlockTable, filters: [] },
+  ];
+  for (let step = 1; step <= 5; step++) {
+    const { reset, render, filters } = wizardForms[step - 1];
+    const form = get(`s${step}SubmitBtn`).form;
+    const refresh = () => syncWizardForm(step);
+    listen(form, 'input', refresh);
+    listen(form, 'change', refresh);
+    listen(get(`s${step}ClearBtn`), 'click', () => {
+      reset();
+      form.querySelector('input:not([type="hidden"]), select')?.focus();
+    });
+    const card = wizardList(step);
+    for (const [id, event] of filters) listen(get(id), event, () => { render(); syncSelection(step); });
+    listen(card, 'change', (event) => {
+      if (event.target.matches('.wizard-row-choice')) syncSelection(step);
+    });
+    listen(card, 'click', (event) => {
+      const action = event.target.closest('[data-select-action]')?.dataset.selectAction;
+      if (!action || state.pendingWrites || state.loadStatus !== 'ready') return;
+      if (action === 'delete') {
+        requestDeleteRows(step, [...(state.wizard.selections.get(step) || [])]);
+        return;
+      }
+      if (action === 'all') card.querySelectorAll('.wizard-row-choice').forEach((input) => { input.checked = true; });
+      else {
+        if (action === 'start') state.wizard.selections.set(step, new Set());
+        else state.wizard.selections.delete(step);
+        render();
+      }
+      syncSelection(step);
+      if (action === 'start') card.querySelector('[data-select-action="cancel"]').focus();
+      if (action === 'cancel') card.querySelector('[data-select-action="start"]').focus();
+      if (action === 'all') card.querySelector('[data-select-action="delete"]').focus();
+    });
+  }
+
+  function setSolverClock(value = '', message = '', finished = false) {
+    const timer = get('solverTimer');
+    timer.hidden = !value;
+    timer.textContent = value;
+    timer.classList.toggle('is-result', finished);
+    get('solverTimeoutSelect').hidden = Boolean(value);
+    get('solverTimerLabel').hidden = Boolean(value);
+    get('optimizeProgressMsg').textContent = message;
+    get('solverChangeLimit').hidden = !finished;
+  }
+
+  function appendSolverLog(message) {
+    const terminal = get('solverLog');
+    const follow = terminal.scrollHeight - terminal.clientHeight - terminal.scrollTop < 24;
+    terminal.append(`${message}\n`);
+    if (follow) terminal.scrollTop = terminal.scrollHeight;
+  }
+
+  async function streamOptimization(payload, onEvent) {
+    const response = await fetch(`${API_BASE}/schedules/generate/stream`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload), signal: lifecycle.signal,
+    });
+    if (!response.ok || !response.body) {
+      const error = await response.json().catch(() => null);
+      throw new Error(typeof error?.detail === 'string' ? error.detail : `Gagal memulai optimasi (${response.status}).`);
+    }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let remaining = '';
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        remaining += value;
+        const lines = remaining.split('\n');
+        remaining = lines.pop();
+        for (const line of lines) {
+          if (!line) continue;
+          const event = JSON.parse(line);
+          if (event.event === 'error') throw new Error(event.message);
+          if (event.event === 'result') return event.batch;
+          onEvent(event);
+        }
+      }
+      throw new Error('Koneksi solver terputus sebelum hasil diterima.');
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }
+
+  listen(get('solverTimeoutSelect'), 'input', renderStep6Summary);
+  listen(get('solverChangeLimit'), 'click', () => {
+    setSolverClock();
+    get('solverTimeoutSelect').focus();
+  });
   listen(get("btnRunOptimize"), "click", async () => {
     const workspace = getActiveWorkspace();
     if (!workspace || state.loadStatus !== "ready" || state.pendingWrites) return;
     const master = state.overview.master;
     if (!master.assignments_input.length || master.assignments_input.some((row) => assignmentIssue(row, master))) return;
-    const maxTime = Number(get("solverTimeoutSelect").value) || 60;
+    const limit = get('solverTimeoutSelect');
+    if (!limit.validity.valid) return;
+    const maxTime = limit.valueAsNumber;
     const { type: semesterType, tahun_akademik: tahunAkademik } = workspace;
     const label = (get("genHistoryLabel").value || "").trim() || `Jadwal ${semesterType} ${tahunAkademik}`;
 
-    const box = get("optimizeProgressBox");
-    const bar = get("optimizeProgressBar");
-    const msg = get("optimizeProgressMsg");
-    const elapsed = get("optimizeElapsed");
     const btn = get("btnRunOptimize");
     const successBox = get("genSuccessBox");
-
-    if (successBox) successBox.style.display = "none";
-    if (box) box.style.display = "block";
-    bar.hidden = false;
-    bar.removeAttribute("value");
-    msg.textContent = "Optimasi sedang berjalan…";
-    const start = Date.now();
-    const updateElapsed = () => { elapsed.textContent = `${Math.floor((Date.now() - start) / 1000)} detik`; };
-    updateElapsed();
-    const timer = setInterval(updateElapsed, 1000);
-    timers.add(timer);
+    let timer;
+    let outcome;
+    const stopClock = () => { clearInterval(timer); timers.delete(timer); };
+    const clockText = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+    successBox.style.display = 'none';
+    get('solverLog').replaceChildren();
+    setSolverClock(clockText(maxTime), 'Menyiapkan model CP-SAT…');
     btn.disabled = true;
+    get('genHistoryLabel').disabled = true;
 
     state.pendingWrites += 1;
     try {
-      const batch = await apiFetch("/schedules/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const batch = await streamOptimization({
           nama: label,
           workspace_id: workspace.id,
           semester_akademik: semesterType,
@@ -2266,11 +2480,35 @@ export function mountPortal(root, onView) {
             room_blocks: master.room_blocks,
             lecturer_unavailability: master.lecturer_unavailability,
           },
-        }),
+      }, (event) => {
+        if (event.event === 'log') appendSolverLog(event.message);
+        if (event.event === 'search_start') {
+          const deadline = performance.now() + maxTime * 1000;
+          setSolverClock(clockText(maxTime), 'CP-SAT sedang mencari solusi…');
+          const update = () => {
+            const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+            get('solverTimer').textContent = clockText(seconds);
+            if (!seconds) get('optimizeProgressMsg').textContent = 'Batas waktu tercapai. Menunggu status akhir…';
+          };
+          timer = setInterval(update, 250);
+          timers.add(timer);
+        }
+        if (event.event === 'search_end') {
+          stopClock();
+          outcome = event;
+          workspace.lastSolve = { status: event.status, duration: event.duration, date: event.date };
+          saveWorkspacesToStorage();
+          setSolverClock(event.status, ['OPTIMAL', 'FEASIBLE'].includes(event.status) ? 'Menyimpan jadwal…' : 'Tidak ada jadwal yang disimpan.');
+          appendSolverLog(`Status CP-SAT: ${event.status} (${formatDuration(event.duration)})`);
+          renderDashboard();
+        }
       });
-      bar.value = 1;
-      msg.textContent = `Optimasi selesai (${batch.solver_status}).`;
+      setSolverClock(batch.solver_status, 'Hasil berhasil disimpan.', true);
       workspace.activeBatchId = batch.id;
+      state.activeBatchId = batch.id;
+      state.batches = [batch, ...state.batches.filter((entry) => entry.id !== batch.id)];
+      state.overview.batch = batch;
+      state.assignments = batch.items.map(mapScheduleItemToAssignment);
       state.wizard.completedSteps.add(6);
       workspace.completedSteps = [...state.wizard.completedSteps];
       saveWorkspacesToStorage();
@@ -2278,18 +2516,18 @@ export function mountPortal(root, onView) {
       showToast("Jadwal baru berhasil disimpan ke workspace ini.", "success");
       resetScheduleFilters();
       saveScheduleFilters();
-      await loadPortalData();
+      refreshWorkspaceInputs();
       successBox.style.display = "flex";
     } catch (err) {
-      bar.hidden = true;
-      if (msg) msg.textContent = err.message || "Optimasi gagal.";
+      if (lifecycle.signal.aborted) return;
+      setSolverClock(outcome?.status || 'GAGAL', err.message || 'Optimasi gagal.', true);
+      appendSolverLog(err.message || 'Optimasi gagal.');
       showToast(err.message, "error");
     } finally {
-      clearInterval(timer);
-      timers.delete(timer);
+      stopClock();
       state.pendingWrites -= 1;
       if (!lifecycle.signal.aborted) {
-        updateElapsed();
+        get('genHistoryLabel').disabled = false;
         renderStep6Summary();
       }
     }
@@ -2314,6 +2552,7 @@ export function mountPortal(root, onView) {
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
       get('toastContainer').replaceChildren();
+      get('sidebarAlerts').replaceChildren();
       const dialog = get('workspaceImportDialog');
       dialog.onclose = null;
       if (dialog.open) dialog.close();

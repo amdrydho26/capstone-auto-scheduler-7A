@@ -6,6 +6,7 @@ export interface WorkspaceInfo {
   name: string
   type: string
   tahun_akademik: string
+  createdAt?: string
 }
 
 export interface WorkspaceCard extends WorkspaceInfo {

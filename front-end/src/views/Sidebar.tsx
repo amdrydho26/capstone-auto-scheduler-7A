@@ -122,6 +122,7 @@ export function Sidebar({ workspace, active, navigate, exit, notify }: Pick<Port
           </button>
         </nav>
       <div className="sidebar-context">
+        <div id="sidebarAlerts" aria-live="polite" aria-label="Notifikasi workspace" />
         <div className="workspace-identity"><strong title={workspace?.name}>{workspace?.name}</strong><span>{workspace && 'Semester ' + workspace.type + ' · ' + workspace.tahun_akademik}</span></div>
         <div className="topbar-actions">
           <button type="button" className="btn-icon btn-theme-toggle" id="btnThemeToggle"
